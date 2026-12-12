@@ -1,0 +1,77 @@
+name: Ujire Rubber Price Monitor
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Execution mode
+        required: false
+        default: monitor
+        type: choice
+        options:
+          - monitor
+          - dry-run
+          - test-notify
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  monitor:
+    name: Check Rubber Prices and Notify
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run monitor script
+        env:
+          PINGWA_API_KEY: ${{ secrets.PINGWA_API_KEY }}
+          MONTHLY_NOTIFICATION_LIMIT: ${{ vars.MONTHLY_NOTIFICATION_LIMIT || '30' }}
+        run: |
+          case "${{ inputs.mode || 'monitor' }}" in
+            dry-run)
+              echo "Running in dry-run mode..."
+              python monitor.py --dry-run
+              ;;
+            test-notify)
+              echo "Running manual test notification..."
+              python monitor.py --test-notify
+              ;;
+            *)
+              echo "Running scheduled price monitor..."
+              python monitor.py
+              ;;
+          esac
+
+      - name: Commit and push updated state if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git diff --quiet -- data/state.json data/history.json && [ -z "$(git ls-files --others --exclude-standard -- data/state.json data/history.json)" ]; then
+            echo "No changes in data/state.json or data/history.json; skipping commit."
+          else
+            git add data/state.json data/history.json
+            git commit -m "chore: update rubber price state and history [skip ci]"
+            git pull --rebase --autostash
+            git push
+          fi
