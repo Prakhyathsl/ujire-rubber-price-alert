@@ -56,19 +56,24 @@ def _sample_scrape_result() -> ScrapeResult:
     )
 
 
-def test_format_price_message_contains_required_fields_and_within_limit() -> None:
+def test_format_price_message_exact_layout_and_within_limit() -> None:
     msg = format_price_message(_sample_scrape_result())
+    expected = (
+        "*Date: 12.12.2026*\n\n"
+        "*1X-285.00*\n\n"
+        "*4 -273.00*\n\n"
+        "*5 -267.00*\n\n"
+        "*Lot-255.00*\n\n"
+        "*S-I -173.00*\n\n"
+        "*S-II -164.00*"
+    )
 
-    assert "Ujire Rubber Price Update" in msg
-    assert "12 Dec 2026" in msg
-    assert "11 Dec 2026" in msg
-    for grade in ("1X:", "4:", "5:", "Lot:", "S-I:", "S-II:"):
-        assert grade in msg
-    assert "▲ +1.00" in msg
-    assert "▼ -1.00" in msg
-    assert "▬ 0.00 (Unchanged)" in msg
-    assert "Summary:" in msg
-    assert TARGET_URL in msg
+    assert msg == expected
+    assert "Prev" not in msg
+    assert "Summary" not in msg
+    assert TARGET_URL not in msg
+    for forbidden in ("▲", "▼", "▬", "₹"):
+        assert forbidden not in msg
     assert 1 <= len(msg) <= PINGWA_MAX_TEXT_LENGTH
 
 

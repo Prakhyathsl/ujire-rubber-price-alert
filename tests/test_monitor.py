@@ -145,7 +145,7 @@ def test_unchanged_prices_on_new_date_still_notifies_once(tmp_path: Path) -> Non
         assert res.status == "notified"
         assert res.notified is True
         assert mock_send.call_count == 1
-        assert "unchanged" in mock_send.call_args.args[0].lower()
+        assert mock_send.call_args.args[0].startswith("*Date: 12.12.2026*")
 
     assert load_state(cfg.state_file)["last_notified_date"] == "2026-12-12"
     assert load_state(cfg.state_file)["monthly_counts"]["2026-12"] == 2
@@ -253,7 +253,9 @@ def test_dry_run_makes_no_api_calls_and_writes_no_state(tmp_path: Path, capsys) 
 
     captured = capsys.readouterr().out
     assert "DRY RUN" in captured
-    assert "Ujire Rubber Price Update" in captured
+    assert "*Date: 12.12.2026*" in captured
+    assert "*1X-283.00*" in captured
+    assert "*S-II -163.00*" in captured
     assert not cfg.state_file.exists()
     assert not cfg.history_file.exists()
 

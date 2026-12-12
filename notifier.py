@@ -5,7 +5,6 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Iterable
 
 import requests
 
@@ -14,9 +13,10 @@ from config import (
     PINGWA_MAX_TEXT_LENGTH,
     PINGWA_ME_URL,
     PINGWA_NOTIFY_URL,
+    RUBBER_GRADES,
     TARGET_URL,
 )
-from scraper import GradeComparison, ScrapeResult
+from scraper import ScrapeResult
 
 logger = logging.getLogger(__name__)
 
@@ -62,62 +62,23 @@ def make_price_idempotency_key(publication_date: str) -> str:
     return f"ujire-rubber-price-{clean_date}"
 
 
+_GRADE_PREFIXES: dict[str, str] = {
+    "1X": "1X-",
+    "4": "4 -",
+    "5": "5 -",
+    "Lot": "Lot-",
+    "S-I": "S-I -",
+    "S-II": "S-II -",
+}
+
+
 def _format_display_date(iso_date: str) -> str:
-    """Convert YYYY-MM-DD into a readable WhatsApp date like '12 Dec 2026'."""
+    """Convert YYYY-MM-DD into DD.MM.YYYY format."""
     try:
         parsed = datetime.strptime(iso_date, "%Y-%m-%d")
-        return parsed.strftime("%d %b %Y")
+        return parsed.strftime("%d.%m.%Y")
     except ValueError:
         return iso_date
-
-
-def _format_movement(comp: GradeComparison) -> str:
-    """Format movement indicator and difference string for one grade."""
-    if comp.previous_price is None or comp.difference is None:
-        return "NEW"
-    if comp.direction == "up":
-        return f"▲ +{comp.difference:.2f}"
-    if comp.direction == "down":
-        return f"▼ {comp.difference:.2f}"
-    return "▬ 0.00 (Unchanged)"
-
-
-def build_market_summary(comparisons: Iterable[GradeComparison], prev_date: str | None) -> str:
-    """Generate a concise market summary from per-grade comparisons."""
-    items = list(comparisons)
-    if not items or all(c.previous_price is None for c in items):
-        return "Initial daily rate snapshot captured."
-
-    up_items = [c for c in items if c.direction == "up"]
-    down_items = [c for c in items if c.direction == "down"]
-    unchanged_items = [c for c in items if c.direction == "unchanged"]
-
-    total = len(items)
-    prev_label = _format_display_date(prev_date) if prev_date else "previous rate"
-
-    if len(up_items) == total:
-        diffs = [abs(c.difference or 0.0) for c in up_items]
-        lo, hi = min(diffs), max(diffs)
-        span = f"₹{lo:.2f}/kg" if lo == hi else f"₹{lo:.2f}–₹{hi:.2f}/kg"
-        return f"Market up: all {total} grades rose by {span} vs {prev_label}."
-
-    if len(down_items) == total:
-        diffs = [abs(c.difference or 0.0) for c in down_items]
-        lo, hi = min(diffs), max(diffs)
-        span = f"₹{lo:.2f}/kg" if lo == hi else f"₹{lo:.2f}–₹{hi:.2f}/kg"
-        return f"Market down: all {total} grades fell by {span} vs {prev_label}."
-
-    if len(unchanged_items) == total:
-        return f"Market steady: all {total} grades unchanged vs {prev_label}."
-
-    parts: list[str] = []
-    if up_items:
-        parts.append(f"{len(up_items)} up")
-    if down_items:
-        parts.append(f"{len(down_items)} down")
-    if unchanged_items:
-        parts.append(f"{len(unchanged_items)} unchanged")
-    return f"Mixed market vs {prev_label}: {', '.join(parts)}."
 
 
 def format_price_message(
@@ -126,53 +87,19 @@ def format_price_message(
     source_url: str = TARGET_URL,
     max_length: int = PINGWA_MAX_TEXT_LENGTH,
 ) -> str:
-    """Format the daily Ujire rubber price WhatsApp message within PingWA limits."""
-    latest_display = _format_display_date(result.latest.date)
-    if result.previous is not None:
-        prev_display = _format_display_date(result.previous.date)
-        date_line = f"Date: {latest_display} (Prev: {prev_display})"
-    else:
-        date_line = f"Date: {latest_display}"
+    """Format the daily Ujire rubber price WhatsApp message in exact bold layout."""
+    _ = source_url  # Retained for caller compatibility; links are omitted by design.
+    display_date = _format_display_date(result.latest.date)
+    sections = [f"*Date: {display_date}*"]
+    for grade in RUBBER_GRADES:
+        price = result.latest.prices[grade]
+        sections.append(f"*{_GRADE_PREFIXES[grade]}{price:.2f}*")
 
-    grade_lines: list[str] = []
-    for comp in result.comparisons:
-        movement = _format_movement(comp)
-        if comp.previous_price is not None:
-            grade_lines.append(
-                f"{comp.grade}: ₹{comp.current_price:.2f} "
-                f"(Prev ₹{comp.previous_price:.2f} | {movement})"
-            )
-        else:
-            grade_lines.append(f"{comp.grade}: ₹{comp.current_price:.2f} ({movement})")
-
-    summary = build_market_summary(
-        result.comparisons,
-        result.previous.date if result.previous else None,
-    )
-
-    lines = [
-        "*Ujire Rubber Price Update*",
-        date_line,
-        "",
-        *grade_lines,
-        "",
-        f"Summary: {summary}",
-        f"Source: {source_url}",
-    ]
-    message = "\n".join(lines)
-
+    message = "\n\n".join(sections)
     if len(message) > max_length:
-        # Trim summary first while preserving heading, grades, and source URL.
-        overhead = len(message) - len(summary)
-        allowed_summary = max(0, max_length - overhead - 3)
-        trimmed_summary = (
-            f"{summary[:allowed_summary]}..." if allowed_summary > 0 else ""
+        raise ValueError(
+            f"Formatted message length ({len(message)}) exceeds limit ({max_length})."
         )
-        lines[-2] = f"Summary: {trimmed_summary}" if trimmed_summary else ""
-        message = "\n".join(line for line in lines if line is not None)
-        if len(message) > max_length:
-            message = message[:max_length].rstrip()
-
     return message
 
 
