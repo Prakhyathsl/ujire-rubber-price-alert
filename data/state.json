@@ -1,7 +1,9 @@
 {
   "last_notified_date": null,
   "last_notified_at": null,
-  "last_message_id": null,
-  "last_test_notified_at": null,
-  "monthly_counts": {}
+  "last_message_id": "93c5cd4cc0514b60b3c121059eb6e378",
+  "last_test_notified_at": "2026-12-12T18:24:09Z",
+  "monthly_counts": {
+    "2026-12": 1
+  }
 }
