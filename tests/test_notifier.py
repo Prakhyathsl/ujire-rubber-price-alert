@@ -24,57 +24,87 @@ from notifier import (
 from scraper import DailyPriceRecord, ScrapeResult, compare_prices
 
 
-def _sample_scrape_result() -> ScrapeResult:
+def test_format_price_message_with_coloured_indicators_and_within_limit() -> None:
     latest = DailyPriceRecord(
-        date="2026-12-12",
-        raw_date="12.12.2026",
+        date="2026-12-13",
+        raw_date="13.12.2026",
         prices={
             "1X": 285.0,
-            "4": 273.0,
-            "5": 267.0,
+            "4": 272.0,
+            "5": 270.0,
             "Lot": 255.0,
-            "S-I": 173.0,
+            "S-I": 172.0,
             "S-II": 164.0,
         },
     )
     previous = DailyPriceRecord(
-        date="2026-12-11",
-        raw_date="11.12.2026",
+        date="2026-12-12",
+        raw_date="12.12.2026",
         prices={
-            "1X": 284.0,
-            "4": 274.0,
-            "5": 267.0,
+            "1X": 283.0,
+            "4": 273.0,
+            "5": 268.0,
             "Lot": 255.0,
             "S-I": 173.0,
             "S-II": 163.0,
         },
     )
-    return ScrapeResult(
+    scrape_res = ScrapeResult(
         latest=latest,
         previous=previous,
         comparisons=compare_prices(latest, previous),
     )
 
-
-def test_format_price_message_exact_layout_and_within_limit() -> None:
-    msg = format_price_message(_sample_scrape_result())
+    msg = format_price_message(scrape_res)
     expected = (
-        "*Date: 12.12.2026*\n\n"
-        "*1X-285.00*\n\n"
-        "*4 -273.00*\n\n"
-        "*5 -267.00*\n\n"
-        "*Lot-255.00*\n\n"
-        "*S-I -173.00*\n\n"
-        "*S-II -164.00*"
+        "*Date: 13.12.2026*\n\n"
+        "🟢 *1X-285.00 (+2.00)*\n\n"
+        "🔴 *4 -272.00 (-1.00)*\n\n"
+        "🟢 *5 -270.00 (+2.00)*\n\n"
+        "⚪ *Lot-255.00*\n\n"
+        "🔴 *S-I -172.00 (-1.00)*\n\n"
+        "🟢 *S-II -164.00 (+1.00)*"
     )
 
     assert msg == expected
     assert "Prev" not in msg
     assert "Summary" not in msg
     assert TARGET_URL not in msg
-    for forbidden in ("▲", "▼", "▬", "₹"):
-        assert forbidden not in msg
     assert 1 <= len(msg) <= PINGWA_MAX_TEXT_LENGTH
+
+
+def test_format_price_message_without_previous_prices() -> None:
+    latest = DailyPriceRecord(
+        date="2026-12-13",
+        raw_date="13.12.2026",
+        prices={
+            "1X": 285.0,
+            "4": 272.0,
+            "5": 270.0,
+            "Lot": 255.0,
+            "S-I": 172.0,
+            "S-II": 164.0,
+        },
+    )
+    scrape_res = ScrapeResult(
+        latest=latest,
+        previous=None,
+        comparisons=compare_prices(latest, None),
+    )
+
+    msg = format_price_message(scrape_res)
+    expected = (
+        "*Date: 13.12.2026*\n\n"
+        "*1X-285.00*\n\n"
+        "*4 -272.00*\n\n"
+        "*5 -270.00*\n\n"
+        "*Lot-255.00*\n\n"
+        "*S-I -172.00*\n\n"
+        "*S-II -164.00*"
+    )
+    assert msg == expected
+    for indicator in ("🟢", "🔴", "⚪"):
+        assert indicator not in msg
 
 
 def test_deterministic_idempotency_key() -> None:

@@ -16,7 +16,7 @@ from config import (
     RUBBER_GRADES,
     TARGET_URL,
 )
-from scraper import ScrapeResult
+from scraper import GradeComparison, ScrapeResult, compare_prices
 
 logger = logging.getLogger(__name__)
 
@@ -81,19 +81,39 @@ def _format_display_date(iso_date: str) -> str:
         return iso_date
 
 
+def _format_grade_line(
+    grade: str,
+    current_price: float,
+    comp: GradeComparison | None,
+) -> str:
+    """Format a grade line with colour indicator and signed delta when prior data exists."""
+    prefix = _GRADE_PREFIXES[grade]
+    if comp is None or comp.previous_price is None or comp.difference is None:
+        return f"*{prefix}{current_price:.2f}*"
+
+    if comp.difference > 0:
+        return f"🟢 *{prefix}{current_price:.2f} ({comp.difference:+.2f})*"
+    if comp.difference < 0:
+        return f"🔴 *{prefix}{current_price:.2f} ({comp.difference:+.2f})*"
+    return f"⚪ *{prefix}{current_price:.2f}*"
+
+
 def format_price_message(
     result: ScrapeResult,
     *,
     source_url: str = TARGET_URL,
     max_length: int = PINGWA_MAX_TEXT_LENGTH,
 ) -> str:
-    """Format the daily Ujire rubber price WhatsApp message in exact bold layout."""
+    """Format the daily Ujire rubber price WhatsApp message with change indicators."""
     _ = source_url  # Retained for caller compatibility; links are omitted by design.
     display_date = _format_display_date(result.latest.date)
+    comparisons = result.comparisons or compare_prices(result.latest, result.previous)
+    by_grade = {comp.grade: comp for comp in comparisons}
+
     sections = [f"*Date: {display_date}*"]
     for grade in RUBBER_GRADES:
         price = result.latest.prices[grade]
-        sections.append(f"*{_GRADE_PREFIXES[grade]}{price:.2f}*")
+        sections.append(_format_grade_line(grade, price, by_grade.get(grade)))
 
     message = "\n\n".join(sections)
     if len(message) > max_length:
